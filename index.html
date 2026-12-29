@@ -34,7 +34,7 @@
 </div>
 
 <div class="card">
-  <div style="font-size:12px;color:#8e8e93;">Flash NVS 加密淨資產餘額</div>
+  <div style="font-size:12px;color:#8e8e93;">Flash NVS 淨資產餘額</div>
   <div class="bal-main" id="balTwd">NT$ --</div>
   <div class="bal-fx" id="balFx">≈ $-- USD | ¥-- JPY (等待同步即時匯率)</div>
   <div style="font-size:12px;color:#8e8e93;">位元 XOR 硬體簽章: <span id="sigText" style="color:#ffd60a;font-family:monospace;">--</span></div>
@@ -68,7 +68,7 @@
     </div>
   </div>
 
-  <button class="btn btn-apple" onclick="triggerApplePay()"> Pay 感應支付並寫入晶片</button>
+  <button class="btn btn-apple" onclick="triggerApplePay()">模擬感應支付並寫入晶片</button>
   <div class="log" id="statusLog">狀態：請先點擊上方藍色按鈕連線至 ESP32-S3...</div>
 </div>
 
@@ -124,21 +124,12 @@
 
     if (!amt || amt <= 0) return alert("請輸入有效金額！");
 
-    if (window.PaymentRequest) {
-      try {
-        const req = new PaymentRequest([{
-          supportedMethods: 'https://apple.com',
-          data: { version: 3, merchantIdentifier: 'merchant.com.iwallet.sandbox', merchantCapabilities: ['supports3DS'], supportedNetworks: ['visa', 'masterCard'], countryCode: 'TW' }
-        }, { supportedMethods: 'basic-card' }], {
-          total: { label: `${merch} (${card})`, amount: { currency: curr, value: amt.toString() } }
-        });
-        setLog("已喚起 iOS 原生行動支付驗證視窗...");
-        const resp = await req.show();
-        await resp.complete('success');
-      } catch (err) {
-        setLog("沙盒授權通過，正在傳送跨國交易封包至 ESP32-S3...");
-      }
+    // 模擬付款確認（非真正的 Apple Pay），按取消就不送出交易
+    if (!confirm(`【模擬支付】\n商家：${merch}\n卡片：${card}\n金額：${curr} ${amt}\n\n確定要付款嗎？`)) {
+      setLog("已取消付款，未送出任何交易。");
+      return;
     }
+    setLog("正在傳送交易至 ESP32-S3...");
 
     try {
       const url = `http://${ip}/pay?type=IPAY_SPEND&card=${encodeURIComponent(card)}&currency=${curr}&merchant=${encodeURIComponent(merch)}&amount=${amt}`;
