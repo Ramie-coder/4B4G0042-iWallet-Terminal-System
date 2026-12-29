@@ -15,8 +15,7 @@ iWallet Terminal System (v2.2 嵌入式軟硬整合收單終端)
 	• 以抽象基底類別 WalletItem 衍生 iPayTransaction（支出）與 CloudTransfer（儲值）實現 Runtime 多型。
 	• 整合 std::vector、std::set（自動去重綁定卡片）、std::map（消費佔比統計）與 std::sort 時間戳記排序。
 	• 交易序列化採用 \t（Tab）分隔並過濾控制字元，允許商家或卡片名稱包含逗號（,）而不致欄位錯位。
-2. 硬體級 AES-128-CBC 加密與 Flash NVS 持久化（v2.0 升級）
-	• 捨棄明文寫死金鑰，改用晶片出廠唯一的 64-bit eFuse MAC 動態衍生 128-bit 金鑰，呼叫硬體加速 mbedTLS 執行 AES-128-CBC 加密後寫入 Flash NVS 非揮發性分區，實現斷電資料保護與 GPIO LED 狀態指示。
+2. NVS 資料加密儲存：使用 mbedTLS AES-128-CBC（以晶片 MAC 衍生金鑰）加密交易紀錄後存入 Flash NVS。
 3. NTP 網路校時、HTTPS 跨國匯率與 Token 權限驗證（v2.1 - v2.2 升級）
 	• 透過 configTime() 同步台灣標準時間（UTC+8）作為真實交易時間戳記。
 	• 串接 ExchangeRate-API 公開匯率端點（https://open.er-api.com/v6/latest/TWD），支援 TWD / JPY / USD 即時匯率換算。
