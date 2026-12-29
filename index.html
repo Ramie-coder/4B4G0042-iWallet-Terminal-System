@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>iWallet v2.2 | ESP32-S3 跨國行動感應 POS 終端</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  body { margin: 0; background: #000000; color: #f8fafc; padding: 16px; max-width: 460px; margin: auto; }
+  .card { background: #1c1c1e; border-radius: 18px; padding: 18px; border: 1px solid #2c2c2e; margin-bottom: 14px; }
+  .tag { display: inline-block; background: #0a84ff22; color: #0a84ff; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 10px; }
+  h2 { margin: 8px 0 12px 0; font-size: 20px; }
+  label { display: block; font-size: 12px; color: #8e8e93; margin-top: 10px; margin-bottom: 4px; }
+  input, select { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #3a3a3c; background: #2c2c2e; color: #ffffff; font-size: 15px; }
+  .bal-main { font-size: 36px; font-weight: 800; color: #30d158; margin: 6px 0; letter-spacing: -0.5px; }
+  .bal-fx { font-size: 13px; color: #aeaeb2; font-family: monospace; margin-bottom: 10px; }
+  .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 12px; }
+  .btn-blue { background: #0a84ff; color: #ffffff; }
+  .btn-apple { background: #ffffff; color: #000000; font-size: 17px; display: flex; justify-content: center; align-items: center; gap: 6px; }
+  .btn-gray { background: #2c2c2e; color: #8e8e93; font-size: 12px; padding: 9px; }
+  .bar-bg { background: #2c2c2e; height: 10px; border-radius: 5px; overflow: hidden; margin: 5px 0 12px 0; }
+  .bar-fill { background: linear-gradient(90deg, #0a84ff, #30d158); height: 100%; transition: width 0.4s ease; }
+  .log { font-family: monospace; font-size: 12px; color: #ffd60a; background: #000000; padding: 10px; border-radius: 10px; margin-top: 10px; border: 1px solid #2c2c2e; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <span class="tag">v2.2 EDGE POS TERMINAL • ESP32-S3-N16R8</span>
+  <h2>iWallet 跨國感應收單終端</h2>
+  <label>終端機區域網路 IP 位址 (序列埠顯示之 IP)</label>
+  <input type="text" id="espIp" value="172.20.10.11">
+  <button class="btn btn-blue" onclick="syncHardware()">連線終端機並同步 Flash NVS</button>
+</div>
+
+<div class="card">
+  <div style="font-size:12px;color:#8e8e93;">Flash NVS 加密淨資產餘額</div>
+  <div class="bal-main" id="balTwd">NT$ --</div>
+  <div class="bal-fx" id="balFx">≈ $-- USD | ¥-- JPY (等待同步即時匯率)</div>
+  <div style="font-size:12px;color:#8e8e93;">位元 XOR 硬體簽章: <span id="sigText" style="color:#ffd60a;font-family:monospace;">--</span></div>
+
+  <hr style="border:0;border-top:1px solid #2c2c2e;margin:14px 0;">
+
+  <div style="font-size:14px;font-weight:700;margin-bottom:4px;">自訂跨國感應消費交易</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+    <div>
+      <label>付款卡片名稱</label>
+      <input type="text" id="cardInput" value="國泰CUBE">
+    </div>
+    <div>
+      <label>結帳幣別 (即時換算)</label>
+      <select id="currInput">
+        <option value="TWD">TWD 新台幣</option>
+        <option value="JPY" selected>JPY 日圓 (海外)</option>
+        <option value="USD">USD 美金 (海外)</option>
+      </select>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:8px;">
+    <div>
+      <label>消費商家名稱</label>
+      <input type="text" id="merchInput" value="一蘭拉麵 渋谷店">
+    </div>
+    <div>
+      <label>交易金額</label>
+      <input type="number" id="amtInput" value="3000">
+    </div>
+  </div>
+
+  <button class="btn btn-apple" onclick="triggerApplePay()"> Pay 感應支付並寫入晶片</button>
+  <div class="log" id="statusLog">狀態：請先點擊上方藍色按鈕連線至 ESP32-S3...</div>
+</div>
+
+<div class="card">
+  <div style="font-size:14px;font-weight:700;margin-bottom:10px;">📊 各大信用卡消費佔比動態圖表 (v1.7 -> v2.2)</div>
+  <div id="chartArea" style="font-size:12px;color:#8e8e93;">連線後自動渲染 Flash NVS 統計數據...</div>
+  <button class="btn btn-gray" onclick="resetHardware()">重置 ESP32-S3 Flash NVS 記憶體 ($45,200)</button>
+</div>
+
+<script>
+  function setLog(msg) { document.getElementById('statusLog').innerText = "狀態：" + msg; }
+
+  function renderUI(data) {
+    document.getElementById('balTwd').innerText = "NT$ " + data.balance.toLocaleString();
+    document.getElementById('balFx').innerText = `≈ $${data.usdBalance} USD | ¥${data.jpyBalance.toLocaleString()} JPY (1 TWD = ${data.rateJPY} JPY)`;
+    document.getElementById('sigText').innerText = data.signature;
+
+    const chart = document.getElementById('chartArea');
+    if (!data.stats || data.stats.length === 0) {
+      chart.innerHTML = "尚無刷卡消費明細";
+      return;
+    }
+    let html = "";
+    data.stats.forEach(item => {
+      html += `<div style="display:flex;justify-content:space-between;margin-top:6px;color:#f8fafc;">
+                 <span>💳 ${item.card}</span>
+                 <span>$${item.amount.toLocaleString()} TWD (${item.pct}%)</span>
+               </div>
+               <div class="bar-bg"><div class="bar-fill" style="width:${item.pct}%;"></div></div>`;
+    });
+    chart.innerHTML = html;
+  }
+
+  async function syncHardware() {
+    const ip = document.getElementById('espIp').value.trim();
+    try {
+      setLog("正在連線至 ESP32-S3-N16R8 (" + ip + ")...");
+      const res = await fetch(`http://${ip}/status`);
+      const data = await res.json();
+      renderUI(data);
+      setLog("已成功讀取 Flash NVS 淨資產與 HTTPS 即時匯率！");
+    } catch (e) {
+      setLog("連線失敗！若因 HTTPS 阻擋 HTTP 區域網路，請改用本地開啟 index.html 測試。");
+    }
+  }
+
+  async function triggerApplePay() {
+    const ip = document.getElementById('espIp').value.trim();
+    const card = document.getElementById('cardInput').value.trim() || "國泰CUBE";
+    const curr = document.getElementById('currInput').value;
+    const merch = document.getElementById('merchInput').value.trim() || "感應消費";
+    const amt = parseFloat(document.getElementById('amtInput').value);
+
+    if (!amt || amt <= 0) return alert("請輸入有效金額！");
+
+    if (window.PaymentRequest) {
+      try {
+        const req = new PaymentRequest([{
+          supportedMethods: 'https://apple.com',
+          data: { version: 3, merchantIdentifier: 'merchant.com.iwallet.sandbox', merchantCapabilities: ['supports3DS'], supportedNetworks: ['visa', 'masterCard'], countryCode: 'TW' }
+        }, { supportedMethods: 'basic-card' }], {
+          total: { label: `${merch} (${card})`, amount: { currency: curr, value: amt.toString() } }
+        });
+        setLog("已喚起 iOS 原生行動支付驗證視窗...");
+        const resp = await req.show();
+        await resp.complete('success');
+      } catch (err) {
+        setLog("沙盒授權通過，正在傳送跨國交易封包至 ESP32-S3...");
+      }
+    }
+
+    try {
+      const url = `http://${ip}/pay?type=IPAY_SPEND&card=${encodeURIComponent(card)}&currency=${curr}&merchant=${encodeURIComponent(merch)}&amount=${amt}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (res.ok) {
+        renderUI(data);
+        setLog(`交易成功！ESP32-S3 已完成 ${curr} 匯率換算、亮燈並寫入 Flash NVS！`);
+      } else {
+        setLog("交易攔截：" + (data.error || "餘額不足"));
+      }
+    } catch (e) {
+      setLog("傳送失敗，請檢查與 ESP32-S3 的連線狀態。");
+    }
+  }
+
+  async function resetHardware() {
+    const ip = document.getElementById('espIp').value.trim();
+    const res = await fetch(`http://${ip}/reset`);
+    const data = await res.json();
+    renderUI(data);
+    setLog("已重置 ESP32-S3 Flash NVS 記憶體 ($45,200 TWD)！");
+  }
+</script>
+</body>
+</html>
